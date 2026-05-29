@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>TRMS 2-DOF — Simulador Web</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:#0d1117;color:#e6edf3;
+  font-family:'Segoe UI',system-ui,sans-serif;
+  height:100vh;overflow:hidden;
+  display:grid;
+  grid-template-rows:48px 1fr 260px;
+  grid-template-columns:1fr 300px;
+}
+
+/* ── Header ─────────────────────────────────────────────── */
+header{
+  grid-column:1/-1;
+  background:#161b22;border-bottom:1px solid #30363d;
+  display:flex;align-items:center;padding:0 16px;gap:12px;
+  font-size:14px;
+}
+header strong{font-size:15px;color:#e6edf3}
+header span.sep{color:#30363d}
+#conn{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:#8b949e}
+.dot{width:8px;height:8px;border-radius:50%;background:#f85149;display:inline-block;
+     transition:background .3s}
+.dot.ok{background:#3fb950}
+
+/* ── 3D canvas ───────────────────────────────────────────── */
+#viewport{position:relative;overflow:hidden;background:#0a0e14}
+#viewport canvas{position:absolute;top:0;left:0;width:100%;height:100%;display:block}
+
+/* ── Overlay sobre el 3D ─────────────────────────────────── */
+#overlay{
+  position:absolute;top:10px;left:10px;
+  background:rgba(13,17,23,.82);backdrop-filter:blur(4px);
+  border:1px solid #30363d;border-radius:8px;
+  padding:10px 14px;font-family:monospace;font-size:12px;
+  line-height:1.75;pointer-events:none;min-width:190px;
+}
+#overlay .row{display:flex;justify-content:space-between;gap:16px}
+#overlay .lbl{color:#8b949e}
+
+/* ── Panel derecho ───────────────────────────────────────── */
+#panel{
+  background:#161b22;border-left:1px solid #30363d;
+  padding:14px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:14px;
+}
+.sec-lbl{font-size:10px;color:#8b949e;text-transform:uppercase;
+          letter-spacing:.6px;margin-bottom:6px}
+.row-btns{display:flex;gap:6px}
+
+/* Botones ─────────────── */
+button{
+  background:#21262d;color:#e6edf3;
+  border:1px solid #30363d;border-radius:6px;
+  padding:6px 10px;cursor:pointer;font-size:13px;
+  transition:background .15s,border-color .15s;
+  white-space:nowrap;
+}
+button:hover{background:#30363d}
+button.sel{background:#1f6feb;border-color:#388bfd}
+button.danger{background:#da3633;border-color:#f85149}
+button.danger:hover{background:#b91c1c}
+button.full{width:100%}
+button.perturb-btn{flex:1;font-size:16px;padding:8px 6px}
+
+/* Sliders ─────────────── */
+.slider-row{display:flex;flex-direction:column;gap:4px}
+.slider-header{display:flex;justify-content:space-between;font-size:12px}
+.slider-header span:last-child{font-weight:600}
+input[type=range]{width:100%;accent-color:#388bfd;cursor:pointer}
+
+/* Perturbaciones ─────── */
+.perturb-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.perturb-note{font-size:10px;color:#8b949e;text-align:center}
+
+/* ── Charts ─────────────────────────────────────────────── */
+#charts{
+  grid-column:1/-1;
+  background:#0d1117;border-top:1px solid #30363d;
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:8px;padding:8px;
+}
+.cbox{
+  background:#161b22;border:1px solid #30363d;border-radius:6px;
+  padding:8px;display:flex;flex-direction:column;
+}
+.cbox .sec-lbl{margin-bottom:4px}
+.cbox canvas{flex:1;min-height:0}
+</style>
+
+<!-- Three.js via import map -->
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<!-- Chart.js UMD -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ═══════════════ HEADER ═══════════════ -->
+<header>
+  <strong>TRMS 2-DOF</strong>
+  <span class="sep">|</span>
+  <span style="color:#8b949e">Simulador Web en Tiempo Real</span>
+  <div id="conn">
+    <span class="dot" id="dot"></span>
+    <span id="conn-txt">Conectando…</span>
+  </div>
+</header>
+
+<!-- ═══════════════ 3D VIEWPORT ═══════════════ -->
+<div id="viewport">
+
+  <div id="overlay">
+    <div class="row">
+      <span class="lbl">t</span>
+      <span id="o-t">0.00 s</span>
+    </div>
+    <div class="row">
+      <span class="lbl" style="color:#3fb950">Pitch</span>
+      <span><span id="o-pitch" style="color:#3fb950">0.00</span>° / <span id="o-sp-pitch">20.0</span>°</span>
+    </div>
+    <div class="row">
+      <span class="lbl" style="color:#58a6ff">Yaw</span>
+      <span><span id="o-yaw" style="color:#58a6ff">0.00</span>° / <span id="o-sp-yaw">30.0</span>°</span>
+    </div>
+    <div class="row">
+      <span class="lbl" style="color:#d2a8ff">Vp</span>
+      <span id="o-vp" style="color:#d2a8ff">0.00 V</span>
+    </div>
+    <div class="row">
+      <span class="lbl" style="color:#ffa657">Vy</span>
+      <span id="o-vy" style="color:#ffa657">0.00 V</span>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <span class="lbl">Ctrl</span>
+      <span id="o-ctrl" style="color:#e6edf3">PID</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ PANEL ═══════════════ -->
+<div id="panel">
+
+  <!-- Controlador -->
+  <div>
+    <div class="sec-lbl">Controlador</div>
+    <div class="row-btns">
+      <button class="sel" id="btn-PID" onclick="setCtrl('PID')">PID</button>
+      <button id="btn-LQR" onclick="setCtrl('LQR')">LQR</button>
+      <button id="btn-SMC" onclick="setCtrl('SMC')">SMC</button>
+    </div>
+  </div>
+
+  <!-- Setpoints -->
+  <div>
+    <div class="sec-lbl">Setpoints</div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>Pitch</span>
+          <span id="sp-p-lbl" style="color:#3fb950">20°</span>
+        </div>
+        <input type="range" id="sp-pitch" min="-45" max="45" value="20"
+               oninput="onSetpoint()">
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>Yaw</span>
+          <span id="sp-y-lbl" style="color:#58a6ff">30°</span>
+        </div>
+        <input type="range" id="sp-yaw" min="-40" max="40" value="30"
+               oninput="onSetpoint()">
+      </div>
+    </div>
+  </div>
+
+  <!-- Perturbaciones -->
+  <div>
+    <div class="sec-lbl">Perturbaciones</div>
+    <div class="perturb-grid">
+      <button class="perturb-btn" onclick="perturb('pitch', 2)">↑ Pitch+</button>
+      <button class="perturb-btn" onclick="perturb('pitch',-2)">↓ Pitch−</button>
+      <button class="perturb-btn" onclick="perturb('yaw',   2)">⟳ Yaw+</button>
+      <button class="perturb-btn" onclick="perturb('yaw',  -2)">⟲ Yaw−</button>
+    </div>
+    <p class="perturb-note" style="margin-top:6px">
+      Impulso de ±2 rad/s en velocidad angular
+    </p>
+  </div>
+
+  <!-- IMU readout -->
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:10px">
+    <div class="sec-lbl">IMU (centro de gravedad)</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px">
+      <div>θ̇ <span id="imu-tdot" style="color:#3fb950">0.000</span> rad/s</div>
+      <div>ψ̇ <span id="imu-pdot" style="color:#58a6ff">0.000</span> rad/s</div>
+    </div>
+  </div>
+
+  <!-- Acciones -->
+  <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+    <button class="full" id="btn-pause" onclick="togglePause()">⏸ Pausar</button>
+    <button class="full danger" onclick="doReset()">↺ Reiniciar</button>
+  </div>
+</div>
+
+<!-- ═══════════════ CHARTS ═══════════════ -->
+<div id="charts">
+  <div class="cbox">
+    <div class="sec-lbl">Pitch [°]</div>
+    <canvas id="ch-pitch"></canvas>
+  </div>
+  <div class="cbox">
+    <div class="sec-lbl">Yaw [°]</div>
+    <canvas id="ch-yaw"></canvas>
+  </div>
+  <div class="cbox">
+    <div class="sec-lbl">Motor Pitch — Vp [V]</div>
+    <canvas id="ch-vp"></canvas>
+  </div>
+  <div class="cbox">
+    <div class="sec-lbl">Motor Yaw — Vy [V]</div>
+    <canvas id="ch-vy"></canvas>
+  </div>
+</div>
+
+<!-- ═══════════════ SCRIPT ═══════════════ -->
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ════════════════════════════════════════════════════════
+// ESTADO
+// ════════════════════════════════════════════════════════
+let S = { t:0, theta_deg:0, psi_deg:0, theta_dot:0, psi_dot:0,
+          Vp:0, Vy:0, sp_pitch:20, sp_yaw:30, ctrl:'PID', paused:false };
+
+// Flags — los actualiza el WS, los consume el loop rAF
+let needsOverlay = false, needsChart = false, wsTick = 0;
+
+// ════════════════════════════════════════════════════════
+// WEBSOCKET  (~16.7 Hz desde el servidor)
+// ════════════════════════════════════════════════════════
+let ws = null;
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen  = () => setDot('ok', 'Conectado');
+  ws.onclose = () => { setDot('', 'Reconectando…'); setTimeout(connect, 2000); };
+  ws.onmessage = ({ data }) => {
+    S = JSON.parse(data);
+    needsOverlay = true;
+    if (++wsTick >= 3) { wsTick = 0; needsChart = true; }   // ~5.5 Hz charts
+  };
+}
+
+function setDot(cls, txt) {
+  document.getElementById('dot').className = 'dot ' + cls;
+  document.getElementById('conn-txt').textContent = txt;
+}
+
+function send(o) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(o));
+}
+
+// Controles expuestos al HTML
+window.setCtrl = n => {
+  ['PID','LQR','SMC'].forEach(x =>
+    document.getElementById('btn-'+x).classList.toggle('sel', x===n));
+  send({ type:'set_controller', controller:n });
+};
+window.onSetpoint = () => {
+  const p = +document.getElementById('sp-pitch').value;
+  const y = +document.getElementById('sp-yaw').value;
+  document.getElementById('sp-p-lbl').textContent = p + '°';
+  document.getElementById('sp-y-lbl').textContent = y + '°';
+  send({ type:'setpoint', pitch_deg:p, yaw_deg:y });
+};
+window.perturb = (axis, kick) => send({ type:'perturb', axis, kick });
+let paused = false;
+window.togglePause = () => {
+  paused = !paused;
+  document.getElementById('btn-pause').textContent = paused ? '▶ Continuar' : '⏸ Pausar';
+  send({ type:'pause' });
+};
+window.doReset = () => {
+  document.getElementById('sp-pitch').value = 20;
+  document.getElementById('sp-yaw').value   = 30;
+  document.getElementById('sp-p-lbl').textContent = '20°';
+  document.getElementById('sp-y-lbl').textContent = '30°';
+  paused = false;
+  document.getElementById('btn-pause').textContent = '⏸ Pausar';
+  send({ type:'reset' });
+};
+
+// DOM overlay — llamada sólo desde el loop rAF, nunca directamente del WS
+const $ = id => document.getElementById(id);
+function updateOverlay() {
+  $('o-t').textContent       = S.t.toFixed(2) + ' s';
+  $('o-pitch').textContent   = S.theta_deg.toFixed(2);
+  $('o-yaw').textContent     = S.psi_deg.toFixed(2);
+  $('o-sp-pitch').textContent = S.sp_pitch;
+  $('o-sp-yaw').textContent   = S.sp_yaw;
+  $('o-vp').textContent      = S.Vp.toFixed(2) + ' V';
+  $('o-vy').textContent      = S.Vy.toFixed(2) + ' V';
+  $('o-ctrl').textContent    = S.ctrl;
+  $('imu-tdot').textContent  = S.theta_dot.toFixed(3);
+  $('imu-pdot').textContent  = S.psi_dot.toFixed(3);
+}
+
+// ════════════════════════════════════════════════════════
+// THREE.JS
+// ════════════════════════════════════════════════════════
+const vp = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+vp.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0e14);
+scene.fog = new THREE.FogExp2(0x0a0e14, 0.055);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 60);
+camera.position.set(5, 3.5, 5);
+camera.lookAt(0, 0.5, 0);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(0, 0.5, 0);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(6, 10, 6); sun.castShadow = true;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x6688aa, 0.4);
+fill.position.set(-5, 2, -5);
+scene.add(fill);
+
+const grid = new THREE.GridHelper(14, 28, 0x1c2128, 0x1c2128);
+grid.position.y = -1.35;
+scene.add(grid);
+
+const M = {
+  arm:    new THREE.MeshPhongMaterial({ color:0x7d8590 }),
+  stand:  new THREE.MeshPhongMaterial({ color:0x484f58 }),
+  base:   new THREE.MeshPhongMaterial({ color:0x2d333b }),
+  pivot:  new THREE.MeshPhongMaterial({ color:0xff4444, emissive:0x440000 }),
+  fmotor: new THREE.MeshPhongMaterial({ color:0x2d5a27 }),
+  tmotor: new THREE.MeshPhongMaterial({ color:0x1a3a5c }),
+  frotor: new THREE.MeshPhongMaterial({ color:0x00e676, transparent:true, opacity:0.42, side:THREE.DoubleSide }),
+  trotor: new THREE.MeshPhongMaterial({ color:0x448aff, transparent:true, opacity:0.42, side:THREE.DoubleSide }),
+  imu:    new THREE.MeshPhongMaterial({ color:0xffaa00, emissive:0x331a00 }),
+  weight: new THREE.MeshPhongMaterial({ color:0x21262d }),
+  ghost:  new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.10, wireframe:true }),
+};
+
+function mk(geo, mat, pos=[0,0,0], rot=[0,0,0]) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...pos); m.rotation.set(...rot); return m;
+}
+
+scene.add(mk(new THREE.CylinderGeometry(0.28,0.32,0.06,16), M.base,  [0,-1.32,0]));
+scene.add(mk(new THREE.CylinderGeometry(0.04,0.05,1.28,8),  M.stand, [0,-0.67,0]));
+scene.add(mk(new THREE.SphereGeometry(0.072,16,16), M.pivot));
+
+const yawGroup = new THREE.Group(), pitchGroup = new THREE.Group();
+yawGroup.add(pitchGroup);
+scene.add(yawGroup);
+
+pitchGroup.add(mk(new THREE.BoxGeometry(3.6,0.08,0.08), M.arm));
+pitchGroup.add(mk(new THREE.CylinderGeometry(0.13,0.13,0.28,16), M.fmotor, [1.8,0,0]));
+pitchGroup.add(mk(new THREE.CylinderGeometry(0.015,0.015,0.2,8), M.stand,  [1.8,0.16,0]));
+const fRotor = mk(new THREE.CylinderGeometry(0.62,0.62,0.022,32), M.frotor, [1.8,0.28,0]);
+pitchGroup.add(fRotor);
+pitchGroup.add(mk(new THREE.CylinderGeometry(0.1,0.1,0.22,16), M.tmotor, [-1.8,0,0], [0,0,Math.PI/2]));
+const tRotor = mk(new THREE.CylinderGeometry(0.32,0.32,0.02,24), M.trotor, [-1.8,0,0.28], [Math.PI/2,0,0]);
+pitchGroup.add(tRotor);
+pitchGroup.add(mk(new THREE.SphereGeometry(0.145,16,16), M.weight, [-0.55,0,0]));
+const imuMesh = mk(new THREE.SphereGeometry(0.068,16,16), M.imu);
+pitchGroup.add(imuMesh);
+
+const ghostYaw = new THREE.Group(), ghostPitch = new THREE.Group();
+ghostYaw.add(ghostPitch);
+scene.add(ghostYaw);
+ghostPitch.add(mk(new THREE.BoxGeometry(3.6,0.08,0.08), M.ghost));
+
+// Resize — usa ResizeObserver para respuesta inmediata sin polling
+function resize() {
+  const w = vp.clientWidth, h = vp.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(vp);
+setTimeout(resize, 0);
+
+// ── Loop rAF: 3D + overlay + charts en un solo hilo ──────
+const D2R = Math.PI / 180;
+let fa = 0, ta = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  // Consumir flags del WS — dentro del rAF evita layout thrashing
+  if (needsOverlay) { needsOverlay = false; updateOverlay(); }
+  if (needsChart)   { needsChart   = false; pushCharts(); }
+
+  // Pose helicóptero
+  pitchGroup.rotation.z =  S.theta_deg * D2R;
+  yawGroup.rotation.y   = -S.psi_deg   * D2R;
+  ghostPitch.rotation.z =  S.sp_pitch  * D2R;
+  ghostYaw.rotation.y   = -S.sp_yaw    * D2R;
+
+  // Rotores
+  fa += 0.04 + Math.max(0, S.Vp / 24) * 0.30;
+  ta += 0.03 + Math.max(0, S.Vy / 15) * 0.22;
+  fRotor.rotation.y = fa;
+  tRotor.rotation.z = ta;
+
+  // IMU pulso
+  const err = (Math.abs(S.theta_deg - S.sp_pitch) + Math.abs(S.psi_deg - S.sp_yaw)) / 60;
+  imuMesh.scale.setScalar(1 + 0.18 * Math.sin(Date.now() * 0.006) * Math.min(1, err));
+
+  orbit.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// ════════════════════════════════════════════════════════
+// CHART.JS — Ring Buffer (evita shift() O(N))
+// ════════════════════════════════════════════════════════
+const N = 150;   // ~27 s a 5.5 Hz
+
+class Ring {
+  constructor() { this._b = new Float32Array(N).fill(NaN); this._p = 0; }
+  push(v)     { this._b[this._p] = v; this._p = (this._p + 1) % N; }
+  unroll(arr) {
+    const p = this._p;
+    for (let i = 0; i < N; i++) arr[i] = this._b[(p + i) % N];
+  }
+}
+
+// Array estático de etiquetas — eje X oculto, nunca hace shift
+const LABELS = new Array(N).fill('');
+
+function makeDS(label, color, dash=[]) {
+  return { label, borderColor:color, borderWidth:1.6, pointRadius:0,
+           borderDash:dash, fill:dash.length===0, backgroundColor:color+'1a',
+           data: new Array(N).fill(NaN) };
+}
+
+const baseOpts = (min, max) => ({
+  responsive:true, maintainAspectRatio:false, animation:false,
+  plugins:{ legend:{ labels:{ color:'#8b949e', boxWidth:10, font:{size:11} }}},
+  scales:{
+    x:{ display:false },
+    y:{ min, max, ticks:{color:'#8b949e',font:{size:10}}, grid:{color:'#21262d'} }
+  }
+});
+
+const charts = {
+  pitch: new Chart($('ch-pitch'), { type:'line',
+    data:{ labels:LABELS, datasets:[ makeDS('Pitch actual','#3fb950'), makeDS('Setpoint','#8b949e',[5,4]) ]},
+    options: baseOpts(-55, 55) }),
+  yaw: new Chart($('ch-yaw'), { type:'line',
+    data:{ labels:LABELS, datasets:[ makeDS('Yaw actual','#58a6ff'), makeDS('Setpoint','#8b949e',[5,4]) ]},
+    options: baseOpts(-45, 45) }),
+  vp: new Chart($('ch-vp'), { type:'line',
+    data:{ labels:LABELS, datasets:[ makeDS('Vp','#d2a8ff') ]},
+    options: baseOpts(0, 26) }),
+  vy: new Chart($('ch-vy'), { type:'line',
+    data:{ labels:LABELS, datasets:[ makeDS('Vy','#ffa657') ]},
+    options: baseOpts(0, 17) }),
+};
+
+// Rings — un Ring por dataset
+const rings = {
+  pitch: [new Ring(), new Ring()],
+  yaw:   [new Ring(), new Ring()],
+  vp:    [new Ring()],
+  vy:    [new Ring()],
+};
+
+function pushCharts() {
+  rings.pitch[0].push(S.theta_deg);  rings.pitch[1].push(S.sp_pitch);
+  rings.yaw[0].push(S.psi_deg);      rings.yaw[1].push(S.sp_yaw);
+  rings.vp[0].push(S.Vp);
+  rings.vy[0].push(S.Vy);
+
+  for (const key of ['pitch','yaw','vp','vy']) {
+    rings[key].forEach((r, i) => r.unroll(charts[key].data.datasets[i].data));
+    charts[key].update('none');
+  }
+}
+
+// ── Arrancar ──────────────────────────────────────────────
+connect();
+</script>
+</body>
+</html>
